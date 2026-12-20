@@ -31,15 +31,8 @@ class TestQuery(TransactionCase):
                                 "res.currency.rate"
                             ),
                             "field_ids": [
-                                Command.set(
-                                    [
-                                        cls.env.ref(
-                                            "base.field_res_currency_rate__rate"
-                                        ).id,
-                                        cls.env.ref(
-                                            "base.field_res_currency_rate__currency_id"
-                                        ).id,
-                                    ]
+                                Command.link(
+                                    cls.env.ref("base.field_res_currency_rate__rate").id
                                 )
                             ],
                             "date_field": cls.env.ref(
@@ -78,6 +71,9 @@ class TestQuery(TransactionCase):
         self.assertEqual((result["total"], result["n"]), (AccountingNone, 0))
 
     def test_a_field_that_cannot_be_summed_is_logged(self):
+        # Only here: OCA CI fails a run whose log carries an error elsewhere.
+        currency = self.env.ref("base.field_res_currency_rate__currency_id")
+        self.report.query_ids.field_ids = [Command.link(currency.id)]
         with self.assertLogs("odoo.addons.mis_builder.models.mis_report", "ERROR"):
             data = self.report._fetch_queries(date(2031, 1, 1), date(2031, 1, 31))
         self.assertIs(data["rates"].currency_id, AccountingNone)
