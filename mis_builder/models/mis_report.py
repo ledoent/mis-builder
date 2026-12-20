@@ -617,20 +617,28 @@ class MisReport(models.Model):
                 data = model.search_read(domain, field_names)
                 res[query.name] = [AutoStruct(**d) for d in data]
             elif query.aggregate == "sum" and all_stored:
-                # use read_group to sum stored fields
-                data = model.read_group(domain, field_names, [])
-                s = AutoStruct(count=data[0]["__count"])
+                # Sum stored fields in SQL. Since 20.0 read_group takes
+                # (domain, groupby, aggregates): field names passed in the
+                # second place group by them instead of summing them.
+                summable = [
+                    name
+                    for name in field_names
+                    if model._fields[name].type in ("integer", "float", "monetary")
+                ]
+                ((count, *sums),) = model._read_group(
+                    domain, aggregates=["__count", *(f"{f}:sum" for f in summable)]
+                )
+                totals = dict(zip(summable, sums, strict=True))
+                s = AutoStruct(count=count)
                 for field_name in field_names:
-                    try:
-                        v = data[0][field_name]
-                    except KeyError:
+                    if field_name not in totals:
                         _logger.error(
-                            "field %s not found in read_group for %s; not summable?",
+                            "field %s of %s is not summable",
                             field_name,
                             model._name,
                         )
-                        v = AccountingNone
-                    setattr(s, field_name, v)
+                    v = totals.get(field_name)
+                    setattr(s, field_name, AccountingNone if v is None else v)
                 res[query.name] = s
             else:
                 data = model.search_read(domain, field_names)
